@@ -59,6 +59,14 @@ function pick(cfg, file, key, fallback) {
   return fallback
 }
 
+/** 同上，但认数组（scriptDirs 是数组型配置）。 */
+function pickAny(cfg, file, key, fallback) {
+  const empty = (v) => v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length)
+  if (cfg && !empty(cfg[key])) return cfg[key]
+  if (file && !empty(file[key])) return file[key]
+  return fallback
+}
+
 export function sameSiteAuth(request) {
   const headers = (request && request.headers) || {}
   const host = String(headers.host || '').toLowerCase()
@@ -208,7 +216,7 @@ async function listScripts(dir, logsDir) {
     } catch {}
     const base = basename(e.name, ext)
     const hit = logs.find((l) => l.name.startsWith(base + '-'))
-    out.push({ name: e.name, ext: ext.slice(1), size, mtime, lastLog: hit ? hit.name : '' })
+    out.push({ name: e.name, dir, ext: ext.slice(1), size, mtime, lastLog: hit ? hit.name : '' })
   }
   return out.sort((a, b) => String(b.mtime).localeCompare(String(a.mtime)))
 }
@@ -324,9 +332,23 @@ export function apply(ctx, rawConfig) {
     const file = await readConfigFile()
     const prefixRaw = pick(rawConfig, file, 'taskPrefix', DEFAULTS.taskPrefix)
     const prefix = prefixRaw === '-' ? '' : prefixRaw
-    const scriptDirRaw = pick(rawConfig, file, 'scriptDir', '')
-    const dir = scriptDirRaw ? resolve(scriptDirRaw) : ''
-    return { prefix, dir, logsDir: dir ? join(dir, 'logs') : '', configFile: configPath(), hasFile: !!file }
+    // 目录：优先读 scriptDirs（多目录），老配置的 scriptDir 单目录也认
+    const dirsRaw = pickAny(rawConfig, file, 'scriptDirs', null)
+    const singleRaw = pick(rawConfig, file, 'scriptDir', '')
+    let dirs = []
+    if (Array.isArray(dirsRaw)) dirs = dirsRaw
+    else if (typeof dirsRaw === 'string' && dirsRaw.trim()) dirs = dirsRaw.split(/[\r\n;]+/)
+    else if (singleRaw) dirs = String(singleRaw).split(/[\r\n;]+/)
+    dirs = dirs.map((d) => String(d || '').trim()).filter(Boolean).map((d) => resolve(d))
+    dirs = [...new Set(dirs)]
+    return {
+      prefix,
+      dirs,
+      dir: dirs[0] || '',
+      logsDirOf: (d) => join(d, 'logs'),
+      configFile: configPath(),
+      hasFile: !!file,
+    }
   }
 
   ctx.effect(() =>
@@ -339,8 +361,9 @@ export function apply(ctx, rawConfig) {
         const payload = {
           ok: true,
           prefix: c.prefix,
+          scriptDirs: c.dirs,
           scriptDir: c.dir,
-          needConfig: !c.dir,
+          needConfig: !c.dirs.length,
           configFile: c.configFile,
           tasks: [],
           scripts: [],
@@ -359,27 +382,35 @@ export function apply(ctx, rawConfig) {
             }
           }
         }
-        if (c.dir) {
-          let dirOk = false
-          try {
-            const st = await stat(c.dir)
-            dirOk = st.isDirectory()
-          } catch {}
-          if (!dirOk) {
-            payload.errors.push('脚本目录不存在：' + c.dir + '（在上面的输入框里改掉，或点「清空」）')
-            payload.dirMissing = true
-          } else {
+        if (c.dirs.length) {
+          const recentAll = []
+          for (const dir of c.dirs) {
+            const logsDir = c.logsDirOf(dir)
+            let dirOk = false
             try {
-              payload.scripts = await listScripts(c.dir, c.logsDir)
+              const st = await stat(dir)
+              dirOk = st.isDirectory()
+            } catch {}
+            if (!dirOk) {
+              payload.errors.push('脚本目录不存在：' + dir + '（在配置里改掉，或点「清空」）')
+              payload.dirMissing = true
+              continue
+            }
+            const label = basename(dir)
+            try {
+              const list = await listScripts(dir, logsDir)
+              for (const s of list) payload.scripts.push({ ...s, dirLabel: label })
             } catch (e) {
-              payload.errors.push('脚本目录读不了：' + String((e && e.message) || e))
+              payload.errors.push('脚本目录读不了：' + dir + ' — ' + String((e && e.message) || e))
             }
             try {
-              payload.recent = await recentRuns(c.logsDir, 8)
-            } catch {
-              payload.recent = []
-            }
+              const rows = await recentRuns(logsDir, 8)
+              for (const r of rows) recentAll.push({ ...r, dir, dirLabel: label })
+            } catch {}
           }
+          payload.scripts.sort((a, b) => String(b.mtime).localeCompare(String(a.mtime)))
+          recentAll.sort((a, b) => String(b.at).localeCompare(String(a.at)))
+          payload.recent = recentAll.slice(0, 8)
         }
         payload.recent = payload.recent || []
         payload.recentTasks = payload.tasks.filter((x) => x.last).sort((a, b) => new Date(b.last) - new Date(a.last)).slice(0, 8)
@@ -389,7 +420,7 @@ export function apply(ctx, rawConfig) {
     }),
   )
 
-  // 保存配置：{ scriptDir?, taskPrefix? }（空串 = 清掉这一项）
+  // 保存配置：{ scriptDirs?（数组或换行分隔）, scriptDir?, taskPrefix? }（空 = 清掉这一项）
   ctx.effect(() =>
     ctx.webServer.register({
       auth: sameSiteAuth,
@@ -399,7 +430,19 @@ export function apply(ctx, rawConfig) {
         if (String(req.method || '').toUpperCase() !== 'POST') return sendJson(res, { ok: false, error: '只接受 POST' })
         const body = await readBody(req)
         const patch = {}
-        if (typeof body.scriptDir === 'string') patch.scriptDir = body.scriptDir.trim()
+        const splitDirs = (v) => {
+          const arr = Array.isArray(v) ? v : String(v || '').split(/[\r\n;]+/)
+          return arr.map((s) => String(s || '').trim()).filter(Boolean)
+        }
+        if (body.scriptDirs !== undefined) {
+          const dirs = splitDirs(body.scriptDirs)
+          patch.scriptDirs = dirs
+          patch.scriptDir = dirs[0] || '' // 兼容老版本读 scriptDir
+        } else if (typeof body.scriptDir === 'string') {
+          const dirs = splitDirs(body.scriptDir)
+          patch.scriptDirs = dirs
+          patch.scriptDir = dirs[0] || ''
+        }
         if (typeof body.taskPrefix === 'string') patch.taskPrefix = body.taskPrefix.trim()
         if (!Object.keys(patch).length) return sendJson(res, { ok: false, error: '没有要改的字段' })
         try {
@@ -439,11 +482,19 @@ export function apply(ctx, rawConfig) {
 
         if (kind === 'script') {
           if (!target) return sendJson(res, { ok: false, error: '缺脚本名' })
-          if (!c.dir) return sendJson(res, { ok: false, error: CONFIG_HINT })
+          if (!c.dirs.length) return sendJson(res, { ok: false, error: CONFIG_HINT })
           const nameOnly = basename(target)
           if (nameOnly !== target) return sendJson(res, { ok: false, error: '只认文件名，不要带路径' })
-          const full = resolve(c.dir, nameOnly)
-          if (!(full === c.dir || full.startsWith(c.dir + sep))) return sendJson(res, { ok: false, error: '不在脚本目录里' })
+          // 目录：请求里带了就只认它（必须在配置的目录列表里），没带就在第一个目录里找
+          let dir = c.dir
+          const wantDir = String(body.dir || '').trim()
+          if (wantDir) {
+            const hit = c.dirs.find((d) => resolve(d).toLowerCase() === resolve(wantDir).toLowerCase())
+            if (!hit) return sendJson(res, { ok: false, error: '这个目录不在配置里：' + wantDir })
+            dir = hit
+          }
+          const full = resolve(dir, nameOnly)
+          if (!(full === dir || full.startsWith(dir + sep))) return sendJson(res, { ok: false, error: '不在脚本目录里' })
           let st
           try {
             st = await stat(full)
@@ -453,10 +504,11 @@ export function apply(ctx, rawConfig) {
           if (!st.isFile()) return sendJson(res, { ok: false, error: '不是文件' })
           const spec = interpreterFor(full)
           if (!spec) return sendJson(res, { ok: false, error: '不认识的后缀：' + extname(nameOnly) })
+          const logsDir = c.logsDirOf(dir)
           try {
-            await mkdir(c.logsDir, { recursive: true })
+            await mkdir(logsDir, { recursive: true })
           } catch {}
-          const logPath = join(c.logsDir, basename(nameOnly, extname(nameOnly)) + '-' + stamp() + '.log')
+          const logPath = join(logsDir, basename(nameOnly, extname(nameOnly)) + '-' + stamp() + '.log')
           let fd
           try {
             const fh = await open(logPath, 'a')
@@ -466,7 +518,7 @@ export function apply(ctx, rawConfig) {
           }
           try {
             const child = spawn(spec.cmd, spec.args, {
-              cwd: c.dir,
+              cwd: dir,
               windowsHide: true,
               stdio: ['ignore', fd, fd],
               env: { ...process.env, ...spec.env },
@@ -475,7 +527,13 @@ export function apply(ctx, rawConfig) {
           } catch (e) {
             return sendJson(res, { ok: false, error: '起不来：' + String((e && e.message) || e) })
           }
-          return sendJson(res, { ok: true, started: nameOnly, log: basename(logPath), note: '起了，输出写进 logs\\' + basename(logPath) })
+          return sendJson(res, {
+            ok: true,
+            started: nameOnly,
+            dir,
+            log: basename(logPath),
+            note: '起了，输出写进 ' + join(dir, 'logs', basename(logPath)),
+          })
         }
 
         return sendJson(res, { ok: false, error: 'kind 只能是 task 或 script' })
@@ -491,18 +549,29 @@ export function apply(ctx, rawConfig) {
       path: '/dsh-task-panel.log',
       async handler(req, res) {
         const c = await current()
-        if (!c.logsDir) return sendJson(res, { ok: false, error: CONFIG_HINT })
+        if (!c.dirs.length) return sendJson(res, { ok: false, error: CONFIG_HINT })
         const url = new URL(String(req.url || ''), 'http://127.0.0.1')
         const file = basename(String(url.searchParams.get('file') || ''))
         if (!file) return sendJson(res, { ok: false, error: '缺文件名' })
-        const full = join(c.logsDir, file)
-        try {
-          const text = await readFile(full, 'utf8')
+        // 多个脚本目录各自的 logs/ 里找，谁先命中用谁
+        const wantDir = String(url.searchParams.get('dir') || '').trim()
+        const order = wantDir ? [wantDir, ...c.dirs] : c.dirs
+        let text = null
+        let err = ''
+        for (const d of order) {
+          const full = join(resolve(d), 'logs', file)
+          try {
+            text = await readFile(full, 'utf8')
+            break
+          } catch (e) {
+            err = String((e && e.message) || e)
+          }
+        }
+        if (text === null) return sendJson(res, { ok: false, error: err || '找不到这份日志' })
+        {
           const lines = text.split(/\r?\n/)
           const tail = lines.slice(-200).join('\n')
           return sendJson(res, { ok: true, file, text: tail })
-        } catch (e) {
-          return sendJson(res, { ok: false, error: String((e && e.message) || e) })
         }
       },
     }),

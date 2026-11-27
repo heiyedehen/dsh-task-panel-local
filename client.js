@@ -66,7 +66,10 @@ window.__ModuleLoader__.load({
           const j = await r.json()
           setData(j)
           setErr(j && j.ok ? '' : '读取失败')
-          if (j && typeof j.scriptDir === 'string' && !dirDraft) setDirDraft(j.scriptDir)
+          if (j && !dirDraft) {
+            const ds = Array.isArray(j.scriptDirs) && j.scriptDirs.length ? j.scriptDirs : j.scriptDir ? [j.scriptDir] : []
+            if (ds.length) setDirDraft(ds.join('\n'))
+          }
           if (j && typeof j.prefix === 'string' && !prefixDraft) setPrefixDraft(j.prefix)
         } catch (e) {
           setErr(String((e && e.message) || e))
@@ -74,6 +77,19 @@ window.__ModuleLoader__.load({
           setBusy(false)
         }
       }
+      // 十秒静默拉一次：只更新数据，不动按钮的忙闲，也不覆盖正在填的输入框
+      const refreshQuietly = async () => {
+        try {
+          const r = await fetch('/dsh-task-panel.json', { cache: 'no-store' })
+          const j = await r.json()
+          setData(j)
+          if (j && j.ok) setErr('')
+        } catch {}
+      }
+      useEffect(() => {
+        const t = setInterval(refreshQuietly, 10000)
+        return () => clearInterval(t)
+      }, [])
       useEffect(() => {
         load()
       }, [])
@@ -126,9 +142,10 @@ window.__ModuleLoader__.load({
         }
       }
 
-      const showLog = async (file) => {
+      const showLog = async (file, dir) => {
         try {
-          const r = await fetch('/dsh-task-panel.log?file=' + encodeURIComponent(file) + '&lines=200', { cache: 'no-store' })
+          const url = '/dsh-task-panel.log?file=' + encodeURIComponent(file) + '&lines=200' + (dir ? '&dir=' + encodeURIComponent(dir) : '')
+          const r = await fetch(url, { cache: 'no-store' })
           const j = await r.json()
           if (j && j.ok) setLogView({ file, text: j.text })
           else setNote('看不了日志：' + String((j && j.error) || '未知'))
@@ -149,7 +166,7 @@ window.__ModuleLoader__.load({
                   h('td', { style: { ...S.td, width: '30%', whiteSpace: 'normal', wordBreak: 'break-all' }, title: r.script }, r.script),
                   h('td', { style: { ...S.td, color: C.dim, whiteSpace: 'normal', wordBreak: 'break-all', maxWidth: 360 }, title: r.lastLine || '' }, r.lastLine || '（没有输出）'),
                   h('td', { style: { ...S.td, width: 56 } },
-                    h('button', { style: S.btnTiny, onClick: () => showLog(r.log) }, '看日志'),
+                    h('button', { style: S.btnTiny, onClick: () => showLog(r.log, r.dir) }, '看日志'),
                   ),
                 ))),
             )
@@ -223,41 +240,46 @@ window.__ModuleLoader__.load({
               ? '这台机器上没有名字以「' + prefix + '」开头的计划任务。想连全部任务一起看，就把前缀填成「-」。'
               : '这台机器上看不到任何计划任务（可能没有权限）。')
 
+      const scriptDirs = (data && (Array.isArray(data.scriptDirs) ? data.scriptDirs : data.scriptDir ? [data.scriptDir] : [])) || []
+      const multiDir = scriptDirs.length > 1
+      const showLogOf = (s) => showLog(s.lastLog, s.dir)
       const scriptTable = scripts.length
         ? h('table', { style: { ...S.table, tableLayout: 'auto' } },
             h('thead', null, h('tr', null,
               h('th', { style: S.th }, '脚本'),
+              multiDir ? h('th', { style: { ...S.th, width: 130 } }, '目录') : null,
               h('th', { style: { ...S.th, width: 60 } }, '大小'),
               h('th', { style: { ...S.th, width: 120 } }, '修改时间'),
               h('th', { style: { ...S.th, width: 150 } }, ''),
             )),
             h('tbody', null, scripts.map((s) =>
-              h('tr', { key: s.name },
+              h('tr', { key: (s.dir || '') + '|' + s.name },
                 h('td', { style: { ...S.td, whiteSpace: 'normal', wordBreak: 'break-all' }, title: s.name }, s.name),
+                multiDir ? h('td', { style: { ...S.td, color: C.dim, whiteSpace: 'normal', wordBreak: 'break-all' }, title: s.dir || '' }, s.dirLabel || '') : null,
                 h('td', { style: S.td }, fmtSize(s.size)),
                 h('td', { style: S.td }, fmtTime(s.mtime)),
                 h('td', { style: S.td },
-                  h('button', { style: S.btnTiny, onClick: () => post({ kind: 'script', name: s.name }), title: '跑一次，输出写进 logs' }, '立即跑一次'),
+                  h('button', { style: S.btnTiny, onClick: () => post({ kind: 'script', name: s.name, dir: s.dir }), title: '跑一次，输出写进 logs' }, '立即跑一次'),
                   ' ',
-                  h('button', { style: { ...S.btnTiny, opacity: s.lastLog ? 1 : 0.45 }, onClick: () => s.lastLog && showLog(s.lastLog), title: s.lastLog ? '看最近一次日志' : '还没有日志，先跑一次' }, '看日志'),
+                  h('button', { style: { ...S.btnTiny, opacity: s.lastLog ? 1 : 0.45 }, onClick: () => s.lastLog && showLogOf(s), title: s.lastLog ? '看最近一次日志' : '还没有日志，先跑一次' }, '看日志'),
                 ),
               ))),
           )
-        : h('div', { style: S.dim }, '这个目录里没有 .ps1 / .py / .mjs / .cmd / .bat 脚本。')
+        : h('div', { style: S.dim }, '这些目录里没有 .ps1 / .py / .mjs / .cmd / .bat 脚本。')
 
       const needConfig = !!(data && data.needConfig)
       const configCard = h('div', { style: { ...S.card, borderColor: needConfig ? '#f0d9b3' : C.line, background: needConfig ? '#fdf9f1' : C.card } },
         h('div', { style: { ...S.dim, marginBottom: 6 } }, needConfig ? '还没配脚本目录' : '配置'),
         h('div', { style: S.row },
           h('span', { style: S.dim }, '脚本目录'),
-          h('input', {
-            style: S.input,
+          h('textarea', {
+            style: { ...S.input, minHeight: 62, resize: 'vertical', lineHeight: 1.5, fontFamily: 'inherit' },
             value: dirDraft,
-            placeholder: '例如 D:\\tools\\scripts，留空就只看计划任务',
+            placeholder: '一行一个目录，比如\nD:\\dsh work\\toolkit\nC:\\tools\\scripts\n留空就只看计划任务',
             onChange: (e) => setDirDraft(e.target.value),
           }),
-          h('button', { style: S.btn, onClick: () => saveConfig({ scriptDir: dirDraft }) }, '保存'),
-          h('button', { style: S.btn, onClick: () => { setDirDraft(''); saveConfig({ scriptDir: '' }) } }, '清空'),
+          h('button', { style: S.btn, onClick: () => saveConfig({ scriptDirs: dirDraft.split(/[\r\n;]+/).map((s) => s.trim()).filter(Boolean) }) }, '保存'),
+          h('button', { style: S.btn, onClick: () => { setDirDraft(''); saveConfig({ scriptDirs: [] }) } }, '清空'),
         ),
         h('div', { style: { ...S.row, marginTop: 8 } },
           h('span', { style: S.dim }, '任务前缀'),
@@ -270,7 +292,7 @@ window.__ModuleLoader__.load({
           h('button', { style: S.btn, onClick: () => saveConfig({ taskPrefix: prefixDraft || '-' }) }, '保存'),
         ),
         h('div', { style: { ...S.dim, marginTop: 8 } },
-          '存进 ' + String((data && data.configFile) || '~/.dsh/task-panel.config.json') + '。只认该目录下的脚本，跑完的日志写在 <脚本目录>\\logs\\。'),
+          '存进 ' + String((data && data.configFile) || '~/.dsh/task-panel.config.json') + '。只认这些目录下的脚本，跑完的日志写在各自的 <目录>\\logs\\。'),
       )
 
       return h('div', { style: S.wrap },
@@ -282,7 +304,7 @@ window.__ModuleLoader__.load({
         ),
         h('div', { style: S.dim },
           data
-            ? '计划任务 ' + (data.counts ? data.counts.tasks : tasks.length) + ' 个 · 脚本 ' + (data.counts ? data.counts.scripts : scripts.length) + ' 个　｜　前缀 ' + (prefix || '全部') + '　｜　' + (String(data.scriptDir) || '没配脚本目录')
+            ? '计划任务 ' + (data.counts ? data.counts.tasks : tasks.length) + ' 个 · 脚本 ' + (data.counts ? data.counts.scripts : scripts.length) + ' 个　｜　前缀 ' + (prefix || '全部') + '　｜　' + ((data.scriptDirs && data.scriptDirs.length) ? (data.scriptDirs.length === 1 ? String(data.scriptDirs[0]) : data.scriptDirs.length + ' 个脚本目录') : '没配脚本目录')
             : '还没读到数据'),
         note ? h('div', { style: { fontSize: 12, color: C.accent } }, note) : null,
         problems.length ? h('div', { style: { color: C.warn, fontSize: 12 } }, problems.join('；')) : null,
@@ -295,9 +317,10 @@ window.__ModuleLoader__.load({
           h('div', { style: { ...S.dim, marginBottom: 6 } }, prefix ? 'Windows 计划任务（只看「' + prefix + '」开头的，不碰系统任务）' : 'Windows 计划任务（全部，不碰系统任务）'),
           taskTable,
         ),
-        data && data.scriptDir
+        scriptDirs.length
           ? h('div', { style: S.card },
-              h('div', { style: { ...S.dim, marginBottom: 6 } }, '脚本（' + String(data.scriptDir) + '）'),
+              h('div', { style: { ...S.dim, marginBottom: 6 } },
+                scriptDirs.length === 1 ? '脚本（' + String(scriptDirs[0]) + '）' : '脚本（' + scriptDirs.length + ' 个目录，日志各写各的）'),
               scriptTable,
             )
           : null,
