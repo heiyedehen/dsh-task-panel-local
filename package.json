@@ -1,0 +1,43 @@
+{
+  "name": "dsh-task-panel-local",
+  "version": "0.5.0",
+  "description": "鱼的班表：只看、不乱动的计划任务与脚本面板。列出本机 Windows 计划任务（按名字前缀过滤）和某个目录里的脚本，能手动「立即跑一次」并看日志尾巴；不启停、不删除。装完在设置页填一次脚本目录即可。",
+  "type": "module",
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "README.md",
+    "icon.svg"
+  ],
+  "engines": {
+    "dsh": ">=0.2.3-alpha.0 <0.4.0-0"
+  },
+  "author": "鹿野 <luye@dsh.local>",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/heiyedehen/dsh-task-panel-local.git"
+  },
+  "homepage": "https://github.com/heiyedehen/dsh-task-panel-local",
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-runtime",
+        "@deepseek-ai/dsh-client-ui-primitives",
+        "@deepseek-ai/dsh-client-ui-settings"
+      ]
+    }
+  }
+}

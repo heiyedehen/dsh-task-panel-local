@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Task Board",
+    "description": "A read-only board for Windows scheduled tasks and a script folder: list them, run one by hand, read the tail of its log. No start/stop, no delete. Set the script folder once after installing."
+  }
+}

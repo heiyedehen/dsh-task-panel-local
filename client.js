@@ -1,0 +1,334 @@
+/**
+ * dsh-task-panel-local — 鱼的班表（Client 半边，0.5.0）
+ * 看计划任务与脚本；能「立即跑一次」并看脚本日志尾巴。不启停、不删除。
+ */
+// 注意：下面的 id 必须等于 package.json 的 name（DSH 按入口名判重）
+window.__ModuleLoader__.load({
+  id: 'dsh-task-panel-local',
+  factory(require) {
+    const React = require('react')
+    const h = React.createElement
+    const { useState, useEffect } = React
+
+    const C = {
+      text: '#1c2430', dim: '#5d6878', line: '#e1e6ee',
+      bg: '#ffffff', card: '#f7f9fc', accent: '#2f6fed', ok: '#12876b', warn: '#b46a00',
+    }
+    const S = {
+      wrap: { padding: '14px 16px', fontSize: 13, color: C.text, display: 'flex', flexDirection: 'column', gap: 12, height: '100%', boxSizing: 'border-box', overflow: 'auto', background: C.bg },
+      row: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
+      dim: { color: C.dim, fontSize: 12 },
+      btn: { border: '1px solid ' + C.line, borderRadius: 7, background: '#fff', color: C.text, fontSize: 12, padding: '3px 9px', cursor: 'pointer' },
+      btnTiny: { border: '1px solid ' + C.line, borderRadius: 6, background: '#fff', color: C.dim, fontSize: 11, padding: '1px 7px', cursor: 'pointer' },
+      input: { border: '1px solid ' + C.line, borderRadius: 7, padding: '3px 8px', fontSize: 12, color: C.text, minWidth: 320 },
+      table: { width: '100%', borderCollapse: 'collapse', fontSize: 12 },
+      th: { textAlign: 'left', color: C.dim, fontWeight: 400, padding: '6px 8px', borderBottom: '1px solid ' + C.line },
+      td: { padding: '6px 8px', borderBottom: '1px solid ' + C.line, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
+      card: { border: '1px solid ' + C.line, borderRadius: 10, padding: '10px 12px', background: C.card },
+      chip: { fontSize: 11, padding: '1px 7px', borderRadius: 9, border: '1px solid ' + C.line, background: '#fff', color: C.dim },
+      chipOk: { fontSize: 11, padding: '1px 7px', borderRadius: 9, border: '1px solid #bfe3d6', background: '#eef8f4', color: C.ok },
+      chipWarn: { fontSize: 11, padding: '1px 7px', borderRadius: 9, border: '1px solid #f0d9b3', background: '#fdf6ea', color: C.warn },
+      pre: { margin: 0, padding: '8px 10px', border: '1px solid ' + C.line, borderRadius: 8, background: '#0f141b', color: '#d6e2f0', fontSize: 11, lineHeight: 1.5, maxHeight: 260, overflow: 'auto', whiteSpace: 'pre-wrap', wordBreak: 'break-all' },
+    }
+
+    const fmtTime = (s) => {
+      if (!s) return '—'
+      const d = new Date(s)
+      if (Number.isNaN(d.getTime())) return String(s)
+      const p = (n) => String(n).padStart(2, '0')
+      return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes())
+    }
+    const fmtSize = (n) => (n >= 1 << 20 ? (n / (1 << 20)).toFixed(1) + ' MB' : n >= 1024 ? Math.round(n / 1024) + ' KB' : n + ' B')
+    const stateChip = (state) => {
+      const s = String(state || '')
+      if (s === 'Ready') return h('span', { style: S.chipOk }, '就绪')
+      if (s === 'Running') return h('span', { style: S.chipOk }, '运行中')
+      if (s === 'Disabled') return h('span', { style: S.chipWarn }, '已停用')
+      return h('span', { style: S.chip }, s || '—')
+    }
+    const resultText = (r) =>
+      r === null || r === undefined ? '—' : r === 0 ? '0 · 成功' : r === 267009 ? String(r) + ' · 正在运行' : String(r)
+    const isFail = (r) => typeof r === 'number' && r !== 0 && r !== 267009
+
+    function Panel() {
+      const [data, setData] = useState(null)
+      const [err, setErr] = useState('')
+      const [busy, setBusy] = useState(false)
+      const [note, setNote] = useState('')
+      const [logView, setLogView] = useState(null)
+      const [dirDraft, setDirDraft] = useState('')
+      const [prefixDraft, setPrefixDraft] = useState('')
+
+      const load = async () => {
+        setBusy(true)
+        try {
+          const r = await fetch('/dsh-task-panel.json', { cache: 'no-store' })
+          const j = await r.json()
+          setData(j)
+          setErr(j && j.ok ? '' : '读取失败')
+          if (j && typeof j.scriptDir === 'string' && !dirDraft) setDirDraft(j.scriptDir)
+          if (j && typeof j.prefix === 'string' && !prefixDraft) setPrefixDraft(j.prefix)
+        } catch (e) {
+          setErr(String((e && e.message) || e))
+        } finally {
+          setBusy(false)
+        }
+      }
+      useEffect(() => {
+        load()
+      }, [])
+      // 日志浮层开着时，Esc 只关浮层，不冒到设置面板把整页关掉
+      useEffect(() => {
+        if (!logView) return
+        const onKey = (e) => {
+          if (e.key === 'Escape' || e.key === 'Esc') {
+            e.preventDefault()
+            e.stopPropagation()
+            e.stopImmediatePropagation()
+            setLogView(null)
+          }
+        }
+        window.addEventListener('keydown', onKey, true)
+        return () => window.removeEventListener('keydown', onKey, true)
+      }, [logView])
+
+      const post = async (body) => {
+        try {
+          const r = await fetch('/dsh-task-panel.run', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(body),
+          })
+          const j = await r.json()
+          setNote(j && j.ok ? (j.note || '好了') : '没成：' + String((j && j.error) || '未知原因'))
+          if (j && j.ok) setTimeout(load, 1500)
+        } catch (e) {
+          setNote('没成：' + String((e && e.message) || e))
+        }
+      }
+
+      const saveConfig = async (patch) => {
+        try {
+          const r = await fetch('/dsh-task-panel.config', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(patch),
+          })
+          const j = await r.json()
+          if (j && j.ok) {
+            setNote('存好了')
+            load()
+          } else {
+            setNote('存不进：' + String((j && j.error) || '未知'))
+          }
+        } catch (e) {
+          setNote('存不进：' + String((e && e.message) || e))
+        }
+      }
+
+      const showLog = async (file) => {
+        try {
+          const r = await fetch('/dsh-task-panel.log?file=' + encodeURIComponent(file) + '&lines=200', { cache: 'no-store' })
+          const j = await r.json()
+          if (j && j.ok) setLogView({ file, text: j.text })
+          else setNote('看不了日志：' + String((j && j.error) || '未知'))
+        } catch (e) {
+          setNote('看不了日志：' + String((e && e.message) || e))
+        }
+      }
+
+      const ts = (x) => { const n = new Date(x || 0).getTime(); return Number.isNaN(n) ? 0 : n }
+      const recent = ((data && data.recent) || []).slice().sort((a, b) => ts(b.at) - ts(a.at))
+      const recentCard = h('div', { style: S.card },
+        h('div', { style: { ...S.dim, marginBottom: 6 } }, '最近跑过的脚本'),
+        recent.length
+          ? h('table', { style: { ...S.table, tableLayout: 'auto' } },
+              h('tbody', null, recent.map((r) =>
+                h('tr', { key: r.log },
+                  h('td', { style: { ...S.td, width: 120, color: C.dim } }, fmtTime(r.at)),
+                  h('td', { style: { ...S.td, width: '30%', whiteSpace: 'normal', wordBreak: 'break-all' }, title: r.script }, r.script),
+                  h('td', { style: { ...S.td, color: C.dim, whiteSpace: 'normal', wordBreak: 'break-all', maxWidth: 360 }, title: r.lastLine || '' }, r.lastLine || '（没有输出）'),
+                  h('td', { style: { ...S.td, width: 56 } },
+                    h('button', { style: S.btnTiny, onClick: () => showLog(r.log) }, '看日志'),
+                  ),
+                ))),
+            )
+          : h('div', { style: S.dim }, '还没有跑过任何脚本。'),
+      )
+
+      const recentTasks = ((data && data.recentTasks) || []).slice().sort((a, b) => ts(b.last) - ts(a.last))
+      const recentTaskCard = h('div', { style: S.card },
+        h('div', { style: { ...S.dim, marginBottom: 6 } }, '最近跑过的计划任务'),
+        recentTasks.length
+          ? h('table', { style: { ...S.table, tableLayout: 'auto' } },
+              h('tbody', null, recentTasks.map((r) =>
+                h('tr', { key: r.name },
+                  h('td', { style: { ...S.td, width: 120, color: C.dim } }, fmtTime(r.last)),
+                  h('td', { style: { ...S.td, whiteSpace: 'normal', wordBreak: 'break-all' }, title: r.path + r.name }, r.name),
+                  h('td', { style: { ...S.td, width: 110 } }, resultText(r.result)),
+                  h('td', { style: { ...S.td, width: 90 } },
+                    h('button', { style: S.btnTiny, onClick: () => post({ kind: 'task', name: r.name }) }, '立即跑一次'),
+                  ),
+                ))),
+            )
+          : h('div', { style: S.dim }, '还没有跑过的任务。'),
+      )
+
+      const tasks = ((data && data.tasks) || []).slice().sort((a, b) => ts(b.last) - ts(a.last) || String(a.name).localeCompare(String(b.name)))
+      const scripts = (data && data.scripts) || []
+      const problems = (data && data.errors) || []
+      const failed = tasks.filter((t) => isFail(t.result))
+
+      const failedCard = failed.length
+        ? h('div', { style: { ...S.card, borderColor: '#f0c4c4', background: '#fffafa' } },
+            h('div', { style: { ...S.dim, marginBottom: 6, color: '#c0392b' } }, '有 ' + failed.length + ' 个任务上次没跑成功'),
+            h('div', { style: { display: 'flex', flexDirection: 'column', gap: 6 } },
+              failed.map((t) =>
+                h('div', { key: 'f' + t.name, style: { display: 'flex', gap: 10, alignItems: 'baseline', fontSize: 12, whiteSpace: 'normal', wordBreak: 'break-all' } },
+                  h('span', { style: { color: '#c0392b', fontWeight: 600 } }, String(t.result)),
+                  h('span', { style: { flex: 1 } }, t.name),
+                  h('span', { style: { color: C.dim } }, fmtTime(t.last)),
+                  h('button', { style: S.btnTiny, onClick: () => post({ kind: 'task', name: t.name }) }, '立即跑一次'),
+                ),
+              ),
+            ),
+          )
+        : null
+
+      const prefix = String((data && data.prefix) || '')
+      const taskTable = tasks.length
+        ? h('table', { style: { ...S.table, tableLayout: 'auto' } },
+            h('thead', null, h('tr', null,
+              h('th', { style: S.th }, '任务'),
+              h('th', { style: { ...S.th, width: 64 } }, '状态'),
+              h('th', { style: S.th }, '上次 / 下次'),
+              h('th', { style: { ...S.th, width: 96 } }, ''),
+            )),
+            h('tbody', null, tasks.map((t) =>
+              h('tr', { key: t.name, style: isFail(t.result) ? { background: '#fff4f4' } : undefined },
+                h('td', { style: { ...S.td, whiteSpace: 'normal', wordBreak: 'break-all' }, title: t.path + t.name }, t.name),
+                h('td', { style: S.td }, stateChip(t.state)),
+                h('td', { style: { ...S.td, whiteSpace: 'normal', lineHeight: 1.5 } },
+                  h('div', null, '上次 ' + fmtTime(t.last) + '　结果 ',
+                    h('span', { style: isFail(t.result) ? { color: '#c0392b', fontWeight: 600 } : undefined }, resultText(t.result))),
+                  h('div', { style: { color: C.dim } }, '下次 ' + fmtTime(t.next)),
+                ),
+                h('td', { style: S.td },
+                  h('button', { style: S.btnTiny, onClick: () => post({ kind: 'task', name: t.name }), title: '现在就跑一次' }, '立即跑一次'),
+                ),
+              ))),
+          )
+        : h('div', { style: S.dim },
+            prefix
+              ? '这台机器上没有名字以「' + prefix + '」开头的计划任务。想连全部任务一起看，就把前缀填成「-」。'
+              : '这台机器上看不到任何计划任务（可能没有权限）。')
+
+      const scriptTable = scripts.length
+        ? h('table', { style: { ...S.table, tableLayout: 'auto' } },
+            h('thead', null, h('tr', null,
+              h('th', { style: S.th }, '脚本'),
+              h('th', { style: { ...S.th, width: 60 } }, '大小'),
+              h('th', { style: { ...S.th, width: 120 } }, '修改时间'),
+              h('th', { style: { ...S.th, width: 150 } }, ''),
+            )),
+            h('tbody', null, scripts.map((s) =>
+              h('tr', { key: s.name },
+                h('td', { style: { ...S.td, whiteSpace: 'normal', wordBreak: 'break-all' }, title: s.name }, s.name),
+                h('td', { style: S.td }, fmtSize(s.size)),
+                h('td', { style: S.td }, fmtTime(s.mtime)),
+                h('td', { style: S.td },
+                  h('button', { style: S.btnTiny, onClick: () => post({ kind: 'script', name: s.name }), title: '跑一次，输出写进 logs' }, '立即跑一次'),
+                  ' ',
+                  h('button', { style: { ...S.btnTiny, opacity: s.lastLog ? 1 : 0.45 }, onClick: () => s.lastLog && showLog(s.lastLog), title: s.lastLog ? '看最近一次日志' : '还没有日志，先跑一次' }, '看日志'),
+                ),
+              ))),
+          )
+        : h('div', { style: S.dim }, '这个目录里没有 .ps1 / .py / .mjs / .cmd / .bat 脚本。')
+
+      const needConfig = !!(data && data.needConfig)
+      const configCard = h('div', { style: { ...S.card, borderColor: needConfig ? '#f0d9b3' : C.line, background: needConfig ? '#fdf9f1' : C.card } },
+        h('div', { style: { ...S.dim, marginBottom: 6 } }, needConfig ? '还没配脚本目录' : '配置'),
+        h('div', { style: S.row },
+          h('span', { style: S.dim }, '脚本目录'),
+          h('input', {
+            style: S.input,
+            value: dirDraft,
+            placeholder: '例如 D:\\tools\\scripts，留空就只看计划任务',
+            onChange: (e) => setDirDraft(e.target.value),
+          }),
+          h('button', { style: S.btn, onClick: () => saveConfig({ scriptDir: dirDraft }) }, '保存'),
+          h('button', { style: S.btn, onClick: () => { setDirDraft(''); saveConfig({ scriptDir: '' }) } }, '清空'),
+        ),
+        h('div', { style: { ...S.row, marginTop: 8 } },
+          h('span', { style: S.dim }, '任务前缀'),
+          h('input', {
+            style: { ...S.input, minWidth: 140 },
+            value: prefixDraft,
+            placeholder: 'Dsh，填 - 看全部',
+            onChange: (e) => setPrefixDraft(e.target.value),
+          }),
+          h('button', { style: S.btn, onClick: () => saveConfig({ taskPrefix: prefixDraft || '-' }) }, '保存'),
+        ),
+        h('div', { style: { ...S.dim, marginTop: 8 } },
+          '存进 ' + String((data && data.configFile) || '~/.dsh/task-panel.config.json') + '。只认该目录下的脚本，跑完的日志写在 <脚本目录>\\logs\\。'),
+      )
+
+      return h('div', { style: S.wrap },
+        h('div', { style: S.row },
+          h('div', { style: { fontWeight: 600 } }, '鱼的班表'),
+          h('span', { style: S.dim }, '点「立即跑一次」＝现在手动跑一遍'),
+          h('div', { style: { flex: 1 } }),
+          h('button', { style: S.btn, onClick: load, disabled: busy }, busy ? '读取中…' : '刷新'),
+        ),
+        h('div', { style: S.dim },
+          data
+            ? '计划任务 ' + (data.counts ? data.counts.tasks : tasks.length) + ' 个 · 脚本 ' + (data.counts ? data.counts.scripts : scripts.length) + ' 个　｜　前缀 ' + (prefix || '全部') + '　｜　' + (String(data.scriptDir) || '没配脚本目录')
+            : '还没读到数据'),
+        note ? h('div', { style: { fontSize: 12, color: C.accent } }, note) : null,
+        problems.length ? h('div', { style: { color: C.warn, fontSize: 12 } }, problems.join('；')) : null,
+        err ? h('div', { style: { color: '#c0392b', fontSize: 12 } }, '读不到：' + err) : null,
+        configCard,
+        recentCard,
+        recentTaskCard,
+        failedCard,
+        h('div', { style: S.card },
+          h('div', { style: { ...S.dim, marginBottom: 6 } }, prefix ? 'Windows 计划任务（只看「' + prefix + '」开头的，不碰系统任务）' : 'Windows 计划任务（全部，不碰系统任务）'),
+          taskTable,
+        ),
+        data && data.scriptDir
+          ? h('div', { style: S.card },
+              h('div', { style: { ...S.dim, marginBottom: 6 } }, '脚本（' + String(data.scriptDir) + '）'),
+              scriptTable,
+            )
+          : null,
+        logView
+          ? h('div', { style: { position: 'fixed', inset: 0, zIndex: 9999, background: 'rgba(10,14,22,0.92)', display: 'flex', flexDirection: 'column', gap: 8, padding: '16px 18px', boxSizing: 'border-box' } },
+              h('div', { style: S.row },
+                h('div', { style: { flex: 1, color: '#d6e2f0', fontSize: 12 } }, '日志：' + logView.file + '（最后 200 行 · Esc 关掉）'),
+                h('button', { style: { ...S.btnTiny, color: '#d6e2f0', background: 'transparent', borderColor: '#3a4657' }, onClick: () => setLogView(null) }, '关闭'),
+              ),
+              h('pre', { style: { ...S.pre, flex: 1, maxHeight: 'none' } }, logView.text || '（空）'),
+            )
+          : null,
+        h('div', { style: S.dim }, '不启停、不删除：这两个动作误点代价大，要的话在命令行里做（停任务用 Stop-ScheduledTask，删脚本先挪进 archive\\ 再删）。'),
+      )
+    }
+
+    function Boundary(props) {
+      try {
+        return h(Panel, props)
+      } catch (e) {
+        return h('div', { style: { padding: 14, color: '#ff8080', fontSize: 12 } }, '鱼的班表出错了：' + String((e && e.message) || e))
+      }
+    }
+
+    return {
+      inject: ['slots'],
+      apply(ctx) {
+        const slots = (typeof ctx.get === 'function' ? ctx.get('slots') : undefined) || ctx.slots
+        if (!slots) return
+        slots.inject('settings.section', () => slots.register({ name: 'settings.section', id: 'dsh-task-panel-local', order: 69, label: '鱼的班表' }, () => h(Boundary)))
+      },
+    }
+  },
+})
