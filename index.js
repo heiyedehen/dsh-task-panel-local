@@ -333,6 +333,8 @@ export function apply(ctx, rawConfig) {
     const file = await readConfigFile()
     const prefixRaw = pick(rawConfig, file, 'taskPrefix', DEFAULTS.taskPrefix)
     const prefix = prefixRaw === '-' ? '' : prefixRaw
+    const scopeRaw = String(pick(rawConfig, file, 'taskScope', 'mine') || '')
+    const taskScope = scopeRaw === 'all' ? 'all' : 'mine'
     // 目录：优先读 scriptDirs（多目录），老配置的 scriptDir 单目录也认
     const dirsRaw = pickAny(rawConfig, file, 'scriptDirs', null)
     const singleRaw = pick(rawConfig, file, 'scriptDir', '')
@@ -355,6 +357,7 @@ export function apply(ctx, rawConfig) {
     }
     return {
       prefix,
+      taskScope,
       dirs,
       dir: dirs[0] || '',
       logsDirOf: (d) => join(d, 'logs'),
@@ -373,6 +376,7 @@ export function apply(ctx, rawConfig) {
         const payload = {
           ok: true,
           prefix: c.prefix,
+          taskScope: c.taskScope,
           scriptDirs: c.dirs,
           scriptDir: c.dir,
           needConfig: !c.dirs.length,
@@ -456,6 +460,7 @@ export function apply(ctx, rawConfig) {
           patch.scriptDir = dirs[0] || ''
         }
         if (typeof body.taskPrefix === 'string') patch.taskPrefix = body.taskPrefix.trim()
+        if (body.taskScope === 'mine' || body.taskScope === 'all') patch.taskScope = body.taskScope
         if (!Object.keys(patch).length) return sendJson(res, { ok: false, error: '没有要改的字段' })
         try {
           const next = await saveConfigFile(patch)

@@ -59,6 +59,7 @@ window.__ModuleLoader__.load({
       const [dirDraft, setDirDraft] = useState('')
       const [newDir, setNewDir] = useState('')
       const [taskScope, setTaskScope] = useState('mine')
+      const [scopeTouched, setScopeTouched] = useState(false)
 
       const load = async () => {
         setBusy(true)
@@ -67,6 +68,7 @@ window.__ModuleLoader__.load({
           const j = await r.json()
           setData(j)
           setErr(j && j.ok ? '' : '读取失败')
+          if (!scopeTouched && j && (j.taskScope === 'all' || j.taskScope === 'mine')) setTaskScope(j.taskScope)
           if (j && !dirDraft) {
             const ds = Array.isArray(j.scriptDirs) && j.scriptDirs.length ? j.scriptDirs : j.scriptDir ? [j.scriptDir] : []
             if (ds.length) setDirDraft(ds.join('\n'))
@@ -305,6 +307,18 @@ window.__ModuleLoader__.load({
             },
           }, '加进列表'),
         ),
+        h('div', { style: { ...S.row, marginTop: 8 } },
+          h('span', { style: S.dim }, '计划任务显示'),
+          h('button', {
+            style: { ...S.btnTiny, borderColor: taskScope === 'mine' ? C.accent : C.line, color: taskScope === 'mine' ? C.accent : C.dim, fontWeight: taskScope === 'mine' ? 600 : 400 },
+            onClick: () => { setScopeTouched(true); setTaskScope('mine'); saveConfig({ taskScope: 'mine' }) },
+          }, '只看 DSH（' + mineTasks.length + '）'),
+          h('button', {
+            style: { ...S.btnTiny, borderColor: taskScope === 'all' ? C.accent : C.line, color: taskScope === 'all' ? C.accent : C.dim, fontWeight: taskScope === 'all' ? 600 : 400 },
+            onClick: () => { setScopeTouched(true); setTaskScope('all'); saveConfig({ taskScope: 'all' }) },
+          }, '全部（' + allTasks.length + '）'),
+          h('span', { style: S.dim }, '「只看 DSH」＝名字带 Dsh 的那些，也就是我自己的；选哪个会记住。'),
+        ),
         h('div', { style: { ...S.dim, marginTop: 8 } },
           '这些设置存在 ' + String((data && data.configFile) || '~/.dsh/task-panel.config.json') + ' 里，下次打开还在。面板只读这些目录，不搬脚本；跑完的输出写在各自目录下的 logs\\ 里。'),
       )
@@ -333,16 +347,13 @@ window.__ModuleLoader__.load({
         failedCard,
         h('div', { style: S.card },
           h('div', { style: { ...S.row, marginBottom: 6 } },
-            h('div', { style: S.dim }, 'Windows 计划任务（不碰 \\Microsoft 下的系统任务）'),
+            h('div', { style: S.dim }, taskScope === 'mine' ? 'Windows 计划任务（只看名字带 DSH 的，不碰 \\Microsoft 下的系统任务）' : 'Windows 计划任务（全部，不碰 \\Microsoft 下的系统任务）'),
             h('div', { style: { flex: 1 } }),
             h('button', {
-              style: { ...S.btnTiny, borderColor: taskScope === 'mine' ? C.accent : C.line, color: taskScope === 'mine' ? C.accent : C.dim, fontWeight: taskScope === 'mine' ? 600 : 400 },
-              onClick: () => setTaskScope('mine'),
-            }, '只看 DSH（' + mineTasks.length + '）'),
-            h('button', {
-              style: { ...S.btnTiny, borderColor: taskScope === 'all' ? C.accent : C.line, color: taskScope === 'all' ? C.accent : C.dim, fontWeight: taskScope === 'all' ? 600 : 400 },
-              onClick: () => setTaskScope('all'),
-            }, '全部（' + allTasks.length + '）'),
+              style: S.btnTiny,
+              onClick: () => { setScopeTouched(true); setTaskScope(taskScope === 'mine' ? 'all' : 'mine'); saveConfig({ taskScope: taskScope === 'mine' ? 'all' : 'mine' }) },
+              title: '切换就在上面「配置」里，这里是同一个开关',
+            }, taskScope === 'mine' ? '看全部' : '只看 DSH'),
           ),
           taskTable,
         ),
