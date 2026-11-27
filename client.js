@@ -307,6 +307,8 @@ window.__ModuleLoader__.load({
             ? '计划任务 ' + (data.counts ? data.counts.tasks : tasks.length) + ' 个 · 脚本 ' + (data.counts ? data.counts.scripts : scripts.length) + ' 个　｜　前缀 ' + (prefix || '全部') + '　｜　' + ((data.scriptDirs && data.scriptDirs.length) ? (data.scriptDirs.length === 1 ? String(data.scriptDirs[0]) : data.scriptDirs.length + ' 个脚本目录') : '没配脚本目录')
             : '还没读到数据'),
         note ? h('div', { style: { fontSize: 12, color: C.accent } }, note) : null,
+        h('div', { style: { ...S.dim, marginTop: -2 } },
+          '默认只看两样：DSH 自己的脚本，和计划任务里名字带「' + (prefix || 'Dsh') + '」的。别的目录在下面「脚本目录」里一行填一个。'),
         problems.length ? h('div', { style: { color: C.warn, fontSize: 12 } }, problems.join('；')) : null,
         err ? h('div', { style: { color: '#c0392b', fontSize: 12 } }, '读不到：' + err) : null,
         configCard,
