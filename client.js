@@ -57,7 +57,7 @@ window.__ModuleLoader__.load({
       const [note, setNote] = useState('')
       const [logView, setLogView] = useState(null)
       const [dirDraft, setDirDraft] = useState('')
-      const [prefixDraft, setPrefixDraft] = useState('')
+      const [newDir, setNewDir] = useState('')
 
       const load = async () => {
         setBusy(true)
@@ -70,7 +70,6 @@ window.__ModuleLoader__.load({
             const ds = Array.isArray(j.scriptDirs) && j.scriptDirs.length ? j.scriptDirs : j.scriptDir ? [j.scriptDir] : []
             if (ds.length) setDirDraft(ds.join('\n'))
           }
-          if (j && typeof j.prefix === 'string' && !prefixDraft) setPrefixDraft(j.prefix)
         } catch (e) {
           setErr(String((e && e.message) || e))
         } finally {
@@ -275,24 +274,36 @@ window.__ModuleLoader__.load({
           h('textarea', {
             style: { ...S.input, minHeight: 62, resize: 'vertical', lineHeight: 1.5, fontFamily: 'inherit' },
             value: dirDraft,
-            placeholder: '一行一个目录，比如\nD:\\dsh work\\toolkit\nC:\\tools\\scripts\n留空就只看计划任务',
+            placeholder: '一行一个目录，比如\nD:\\dsh work\\toolkit\nC:\\tools\\scripts',
             onChange: (e) => setDirDraft(e.target.value),
           }),
           h('button', { style: S.btn, onClick: () => saveConfig({ scriptDirs: dirDraft.split(/[\r\n;]+/).map((s) => s.trim()).filter(Boolean) }) }, '保存'),
           h('button', { style: S.btn, onClick: () => { setDirDraft(''); saveConfig({ scriptDirs: [] }) } }, '清空'),
         ),
         h('div', { style: { ...S.row, marginTop: 8 } },
-          h('span', { style: S.dim }, '任务前缀'),
+          h('span', { style: S.dim }, '新增目录'),
           h('input', {
             style: { ...S.input, minWidth: 140 },
-            value: prefixDraft,
-            placeholder: 'Dsh，填 - 看全部',
-            onChange: (e) => setPrefixDraft(e.target.value),
+            value: newDir,
+            placeholder: '粘贴一个文件夹的完整路径，比如 C:\\tools\\scripts',
+            onChange: (e) => setNewDir(e.target.value),
           }),
-          h('button', { style: S.btn, onClick: () => saveConfig({ taskPrefix: prefixDraft || '-' }) }, '保存'),
+          h('button', {
+            style: S.btn,
+            onClick: () => {
+              const add = String(newDir || '').trim().replace(/[\\/]+$/, '')
+              if (!add) { setNote('先把文件夹路径贴上'); return }
+              const cur = dirDraft.split(/[\r\n;]+/).map((s) => s.trim()).filter(Boolean)
+              if (cur.some((d) => d.toLowerCase() === add.toLowerCase())) { setNote('这个目录已经在列表里了'); return }
+              const next = cur.concat([add])
+              setDirDraft(next.join('\n'))
+              setNewDir('')
+              saveConfig({ scriptDirs: next })
+            },
+          }, '加进列表'),
         ),
         h('div', { style: { ...S.dim, marginTop: 8 } },
-          '存进 ' + String((data && data.configFile) || '~/.dsh/task-panel.config.json') + '。只认这些目录下的脚本，跑完的日志写在各自的 <目录>\\logs\\。'),
+          '这些设置存在 ' + String((data && data.configFile) || '~/.dsh/task-panel.config.json') + ' 里，下次打开还在。面板只读这些目录，不搬脚本；跑完的输出写在各自目录下的 logs\\ 里。'),
       )
 
       return h('div', { style: S.wrap },
@@ -304,11 +315,11 @@ window.__ModuleLoader__.load({
         ),
         h('div', { style: S.dim },
           data
-            ? '计划任务 ' + (data.counts ? data.counts.tasks : tasks.length) + ' 个 · 脚本 ' + (data.counts ? data.counts.scripts : scripts.length) + ' 个　｜　前缀 ' + (prefix || '全部') + '　｜　' + ((data.scriptDirs && data.scriptDirs.length) ? (data.scriptDirs.length === 1 ? String(data.scriptDirs[0]) : data.scriptDirs.length + ' 个脚本目录') : '没配脚本目录')
+            ? '计划任务 ' + (data.counts ? data.counts.tasks : tasks.length) + ' 个 · 脚本 ' + (data.counts ? data.counts.scripts : scripts.length) + ' 个　｜　' + (prefix ? '只看「' + prefix + '」开头的任务' : '全部计划任务') + '　｜　' + ((data.scriptDirs && data.scriptDirs.length) ? (data.scriptDirs.length === 1 ? String(data.scriptDirs[0]) : data.scriptDirs.length + ' 个脚本目录') : '还没加脚本目录')
             : '还没读到数据'),
         note ? h('div', { style: { fontSize: 12, color: C.accent } }, note) : null,
         h('div', { style: { ...S.dim, marginTop: -2 } },
-          '默认只看两样：DSH 自己的脚本，和计划任务里名字带「' + (prefix || 'Dsh') + '」的。别的目录在下面「脚本目录」里一行填一个。'),
+          '计划任务列全部（不碰 \\Microsoft 下的系统任务）；脚本只列下面「脚本目录」里的。别人把脚本放在别的文件夹，点「新增目录」加一行就行。'),
         h('div', { style: { ...S.dim, marginTop: -2 } },
           '启停与删除不在这个面板里——要真的停掉或删掉，请在系统「任务计划程序」里做（这里所有按钮都只读、只跑一次）。'),
         problems.length ? h('div', { style: { color: C.warn, fontSize: 12 } }, problems.join('；')) : null,

@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Scripts & Schedules",
-    "description": "By default it only looks at DSH's own scripts and Windows scheduled tasks named Dsh*. Add other folders one per line in settings. Read-only: run one by hand and read its log tail — no start/stop, no delete."
+    "description": "Lists every Windows scheduled task on this machine (system tasks under \\Microsoft are skipped) and the scripts in DSH's own folder; add more folders one per line when needed. Read-only: run one by hand, read its log tail — no start/stop, no delete."
   }
 }

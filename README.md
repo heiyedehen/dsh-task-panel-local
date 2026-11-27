@@ -6,20 +6,20 @@
 
 只读：这个面板**没有启停和删除**——真要停掉或删掉某个任务，请到系统「任务计划程序」里做。
 
-**默认只看两样：DSH 自己的脚本，和 Windows 计划任务里名字带 `Dsh` 的。**
+**默认：Windows 计划任务全列（`\Microsoft` 下的系统任务不碰），脚本只看 DSH 自己的目录。**
 
-别的目录（你自己放脚本的地方）要自己加——设置页「脚本目录」一行填一个，不加就看不到。
+脚本放在别处的，在设置页「脚本目录」一行加一个，或者把路径贴到「新增目录」点一下就加进去了；不加就看不到。
 
 ## 它看什么
 
-- **Windows 计划任务**：默认只列名字以 `Dsh` 开头的（前缀可配，填 `-` 看全部），`\Microsoft\` 下的系统任务一条都不列
+- **Windows 计划任务**：全部列出来（`\Microsoft` 下的系统任务一条都不列）
 - **脚本**：只列你配的那几个目录里的 `.mjs/.js/.py/.ps1/.cmd/.bat`（一行一个目录，装完在设置页填一次；不填就只看任务）
 
 每行给：任务名 / 状态（就绪·运行中·已停用）/ 上次运行时间 / 上次结果码 / 下次运行时间；脚本给大小和修改时间。
 
 ## 能做的事：立即跑一次
 
-- **计划任务**：点「立即跑一次」就是 `Start-ScheduledTask`——只认配置过前缀的任务、且不在 `\Microsoft\` 下的，其它一律拒绝（`not-prefixed` / `not-found`）
+- **计划任务**：点「立即跑一次」就是 `Start-ScheduledTask`——只认面板里列出来的任务、且不在 `\Microsoft\` 下的，其它一律拒绝（`not-prefixed` / `not-found`）
 - **脚本**：按后缀挑解释器，输出重定向到 `<该脚本所在目录>\logs\<名字>-<时间>.log`
   - `.mjs/.js` → 当前 DSH 的 node（`ELECTRON_RUN_AS_NODE=1`），不写死路径
   - `.py` → `python`　`.ps1` → `powershell -ExecutionPolicy Bypass -File`　`.cmd/.bat` → `cmd /c`
@@ -51,8 +51,8 @@ dsh plugin add dsh-task-panel-local
 面板上改完会写进 `~/.dsh/task-panel.config.json`（不用重载插件，下一次刷新就生效）：
 
 ```json
-{ "taskPrefix": "Dsh", "scriptDirs": ["D:\\你的\\脚本目录", "C:\\另一个\\目录"] }
-（老版本只认单目录的 `scriptDir`；现在两样都认，`scriptDirs` 优先）
+{ "taskPrefix": "-", "scriptDirs": ["D:\\你的\\脚本目录", "C:\\另一个\\目录"] }
+（`taskPrefix` 是计划任务的名字前缀，`-` 表示全列；老版本只认单目录的 `scriptDir`，现在两样都认，`scriptDirs` 优先）
 ```
 
 优先级：插件自身 config（非空才用） → 这个 json → 空。空着的时候页面只显示一句「还没配脚本目录」，不报红。
@@ -66,3 +66,4 @@ node --check index.js && node --check client.js
 `client.js` 里注册的 id 必须等于包名，否则客户端整块不挂载。
 
 MIT · 作者 鹿野
+

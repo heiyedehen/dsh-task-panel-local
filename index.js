@@ -20,7 +20,7 @@ export const name = 'dsh-task-panel-local'
 export const inject = ['webServer']
 
 const SCRIPT_EXT = new Set(['.mjs', '.js', '.py', '.ps1', '.cmd', '.bat'])
-const DEFAULTS = { taskPrefix: 'Dsh', scriptDir: '', ordersFile: '' }
+const DEFAULTS = { taskPrefix: '-', scriptDir: '', ordersFile: '' }
 const CONFIG_HINT = '还没配脚本目录 —— 在下面的输入框里填一个，或留空只看计划任务。'
 
 function dshHome() {
@@ -319,7 +319,7 @@ export function apply(ctx, rawConfig) {
       ctx.logger?.info?.('[task-panel] ' + m)
     } catch {}
   }
-  log('就绪：前缀 ' + (rawConfig && rawConfig.taskPrefix ? rawConfig.taskPrefix : '（默认 Dsh）'))
+  log('就绪：前缀 ' + (rawConfig && rawConfig.taskPrefix ? rawConfig.taskPrefix : '（默认全部计划任务）'))
 
   const sendJson = (res, obj) => {
     res.setHeader('content-type', 'application/json; charset=utf-8')
