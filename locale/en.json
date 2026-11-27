@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Scripts & Schedules",
-    "description": "Lists every Windows scheduled task on this machine (system tasks under \\Microsoft are skipped) and the scripts in DSH's own folder; add more folders one per line when needed. Read-only: run one by hand, read its log tail — no start/stop, no delete."
+    "description": "Shows DSH's own Windows scheduled tasks by default (one click switches to all tasks on the machine; system tasks under \\Microsoft are always skipped) and the scripts in DSH's own folders; add more folders one per line when needed. Read-only: run one by hand, read its log tail — no start/stop, no delete."
   }
 }

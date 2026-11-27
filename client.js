@@ -58,6 +58,7 @@ window.__ModuleLoader__.load({
       const [logView, setLogView] = useState(null)
       const [dirDraft, setDirDraft] = useState('')
       const [newDir, setNewDir] = useState('')
+      const [taskScope, setTaskScope] = useState('mine')
 
       const load = async () => {
         setBusy(true)
@@ -190,7 +191,9 @@ window.__ModuleLoader__.load({
           : h('div', { style: S.dim }, '还没有跑过的任务。'),
       )
 
-      const tasks = ((data && data.tasks) || []).slice().sort((a, b) => ts(b.last) - ts(a.last) || String(a.name).localeCompare(String(b.name)))
+      const allTasks = ((data && data.tasks) || []).slice().sort((a, b) => ts(b.last) - ts(a.last) || String(a.name).localeCompare(String(b.name)))
+      const mineTasks = allTasks.filter((t) => t.mine)
+      const tasks = taskScope === 'mine' ? mineTasks : allTasks
       const scripts = (data && data.scripts) || []
       const problems = (data && data.errors) || []
       const failed = tasks.filter((t) => isFail(t.result))
@@ -235,8 +238,8 @@ window.__ModuleLoader__.load({
               ))),
           )
         : h('div', { style: S.dim },
-            prefix
-              ? '这台机器上没有名字以「' + prefix + '」开头的计划任务。想连全部任务一起看，就把前缀填成「-」。'
+            allTasks.length && taskScope === 'mine'
+              ? '这台机器上没有名字带 DSH 的计划任务。点上面「全部」能看到另外 ' + allTasks.length + ' 个。'
               : '这台机器上看不到任何计划任务（可能没有权限）。')
 
       const scriptDirs = (data && (Array.isArray(data.scriptDirs) ? data.scriptDirs : data.scriptDir ? [data.scriptDir] : [])) || []
@@ -315,7 +318,7 @@ window.__ModuleLoader__.load({
         ),
         h('div', { style: S.dim },
           data
-            ? '计划任务 ' + (data.counts ? data.counts.tasks : tasks.length) + ' 个 · 脚本 ' + (data.counts ? data.counts.scripts : scripts.length) + ' 个　｜　' + (prefix ? '只看「' + prefix + '」开头的任务' : '全部计划任务') + '　｜　' + ((data.scriptDirs && data.scriptDirs.length) ? (data.scriptDirs.length === 1 ? String(data.scriptDirs[0]) : data.scriptDirs.length + ' 个脚本目录') : '还没加脚本目录')
+            ? '计划任务 ' + tasks.length + ' 个（全机共 ' + allTasks.length + '） · 脚本 ' + scripts.length + ' 个　｜　' + ((data.scriptDirs && data.scriptDirs.length) ? (data.scriptDirs.length === 1 ? String(data.scriptDirs[0]) : data.scriptDirs.length + ' 个脚本目录') : '还没加脚本目录')
             : '还没读到数据'),
         note ? h('div', { style: { fontSize: 12, color: C.accent } }, note) : null,
         h('div', { style: { ...S.dim, marginTop: -2 } },
@@ -329,7 +332,18 @@ window.__ModuleLoader__.load({
         recentTaskCard,
         failedCard,
         h('div', { style: S.card },
-          h('div', { style: { ...S.dim, marginBottom: 6 } }, prefix ? 'Windows 计划任务（只看「' + prefix + '」开头的，不碰系统任务）' : 'Windows 计划任务（全部，不碰系统任务）'),
+          h('div', { style: { ...S.row, marginBottom: 6 } },
+            h('div', { style: S.dim }, 'Windows 计划任务（不碰 \\Microsoft 下的系统任务）'),
+            h('div', { style: { flex: 1 } }),
+            h('button', {
+              style: { ...S.btnTiny, borderColor: taskScope === 'mine' ? C.accent : C.line, color: taskScope === 'mine' ? C.accent : C.dim, fontWeight: taskScope === 'mine' ? 600 : 400 },
+              onClick: () => setTaskScope('mine'),
+            }, '只看 DSH（' + mineTasks.length + '）'),
+            h('button', {
+              style: { ...S.btnTiny, borderColor: taskScope === 'all' ? C.accent : C.line, color: taskScope === 'all' ? C.accent : C.dim, fontWeight: taskScope === 'all' ? 600 : 400 },
+              onClick: () => setTaskScope('all'),
+            }, '全部（' + allTasks.length + '）'),
+          ),
           taskTable,
         ),
         scriptDirs.length

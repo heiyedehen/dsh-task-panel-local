@@ -169,6 +169,7 @@ function coerceTasks(parsed) {
     .map((t) => ({
       name: String(t.name),
       path: String(t.path || '\\'),
+      mine: /^dsh/i.test(String(t.name || '')),
       state: String(t.state || ''),
       last: String(t.last || ''),
       result: typeof t.result === 'number' ? t.result : null,
@@ -425,7 +426,7 @@ export function apply(ctx, rawConfig) {
         }
         payload.recent = payload.recent || []
         payload.recentTasks = payload.tasks.filter((x) => x.last).sort((a, b) => new Date(b.last) - new Date(a.last)).slice(0, 8)
-        payload.counts = { tasks: payload.tasks.length, scripts: payload.scripts.length }
+        payload.counts = { tasks: payload.tasks.length, scripts: payload.scripts.length, mineTasks: payload.tasks.filter((x) => x.mine).length }
         sendJson(res, payload)
       },
     }),
