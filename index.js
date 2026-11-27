@@ -1,4 +1,4 @@
-// dsh-task-panel-local · 鱼的班表（0.5.0：只读 + 手动跑一次）
+// dsh-task-panel-local · 脚本与计划（0.5.0：只读 + 手动跑一次）
 //
 // 看两样东西：
 //   1. Windows 计划任务（只认名字以某个前缀开头的，默认 Dsh，且不在 \Microsoft\ 下）

@@ -1,5 +1,5 @@
 /**
- * dsh-task-panel-local — 鱼的班表（Client 半边，0.5.0）
+ * dsh-task-panel-local — 脚本与计划（Client 半边，0.5.0）
  * 看计划任务与脚本；能「立即跑一次」并看脚本日志尾巴。不启停、不删除。
  */
 // 注意：下面的 id 必须等于 package.json 的 name（DSH 按入口名判重）
@@ -275,7 +275,7 @@ window.__ModuleLoader__.load({
 
       return h('div', { style: S.wrap },
         h('div', { style: S.row },
-          h('div', { style: { fontWeight: 600 } }, '鱼的班表'),
+          h('div', { style: { fontWeight: 600 } }, '脚本与计划'),
           h('span', { style: S.dim }, '点「立即跑一次」＝现在手动跑一遍'),
           h('div', { style: { flex: 1 } }),
           h('button', { style: S.btn, onClick: load, disabled: busy }, busy ? '读取中…' : '刷新'),
@@ -318,7 +318,7 @@ window.__ModuleLoader__.load({
       try {
         return h(Panel, props)
       } catch (e) {
-        return h('div', { style: { padding: 14, color: '#ff8080', fontSize: 12 } }, '鱼的班表出错了：' + String((e && e.message) || e))
+        return h('div', { style: { padding: 14, color: '#ff8080', fontSize: 12 } }, '脚本与计划出错了：' + String((e && e.message) || e))
       }
     }
 
@@ -327,7 +327,7 @@ window.__ModuleLoader__.load({
       apply(ctx) {
         const slots = (typeof ctx.get === 'function' ? ctx.get('slots') : undefined) || ctx.slots
         if (!slots) return
-        slots.inject('settings.section', () => slots.register({ name: 'settings.section', id: 'dsh-task-panel-local', order: 69, label: '鱼的班表' }, () => h(Boundary)))
+        slots.inject('settings.section', () => slots.register({ name: 'settings.section', id: 'dsh-task-panel-local', order: 69, label: '脚本与计划' }, () => h(Boundary)))
       },
     }
   },
