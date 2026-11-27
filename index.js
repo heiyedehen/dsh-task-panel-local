@@ -1,7 +1,7 @@
 // dsh-task-panel-local · 脚本与计划（0.5.0：只读 + 手动跑一次）
 //
 // 看两样东西：
-//   1. Windows 计划任务（只认名字以某个前缀开头的，默认 Dsh，且不在 \Microsoft\ 下）
+//   1. Windows 计划任务（默认全列，\Microsoft\ 下的系统任务除外；前缀可配）
 //   2. 白名单目录里的脚本文件（目录由配置决定，空着就不扫）
 //
 // 能做的动作只有「跑一次」：计划任务用 Start-ScheduledTask；脚本按后缀挑解释器，
@@ -120,9 +120,38 @@ function runPowerShell(script, timeoutMs = 20000) {
       if (done) return
       done = true
       clearTimeout(timer)
-      res({ ok: code === 0, code, out, err })
+      res({ ok: code === 0, code, out, err: cleanPsError(err) })
     })
   })
+}
+
+/** 把 PowerShell 的 CLIXML 报错翻成一行人话（不然界面上会糊一屏 XML）。 */
+function cleanPsError(raw) {
+  let s = String(raw || '')
+  if (!s) return ''
+  if (s.indexOf('<Objs') !== -1) {
+    const parts = []
+    const re = /<S S="Error">([\s\S]*?)<\/S>/g
+    let m
+    while ((m = re.exec(s)) !== null) parts.push(m[1])
+    s = parts.length ? parts.join(' ') : s.replace(/<[^>]+>/g, ' ')
+  }
+  s = s
+    .replace(/_x000D__x000A_/g, ' ')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&amp;/g, '&')
+    .replace(/\s+/g, ' ')
+    .trim()
+  const hit = (what, say) => (s.toLowerCase().indexOf(what.toLowerCase()) !== -1 ? say : null)
+  return (
+    hit('Access is denied', '拒绝访问：这个任务要管理员身份才能跑，得去系统「任务计划程序」里用管理员跑一遍。') ||
+    hit('0x80070005', '拒绝访问：这个任务要管理员身份才能跑，得去系统「任务计划程序」里用管理员跑一遍。') ||
+    hit('does not exist', '这个任务在系统里找不到了（可能刚被删或改了名）。') ||
+    s.slice(0, 300)
+  )
 }
 
 function tasksScript(prefix) {
@@ -280,6 +309,34 @@ async function lastLineOf(full) {
   }
 }
 
+/** 手动跑过的账本：成功的、失败的都记一笔，面板据此才看得见「跑过但没成」 */
+function runsFile() {
+  return join(process.env.DSH_HOME || join(homedir(), '.dsh'), 'task-panel-runs.json')
+}
+
+async function appendRun(rec) {
+  try {
+    let list = []
+    try {
+      const raw = await readFile(runsFile(), 'utf8')
+      const j = JSON.parse(raw)
+      if (Array.isArray(j)) list = j
+    } catch {}
+    list.push(rec)
+    if (list.length > 200) list = list.slice(-200)
+    await writeFile(runsFile(), JSON.stringify(list, null, 0), 'utf8')
+  } catch {}
+}
+
+async function readRuns() {
+  try {
+    const j = JSON.parse(await readFile(runsFile(), 'utf8'))
+    return Array.isArray(j) ? j : []
+  } catch {
+    return []
+  }
+}
+
 function readBody(req, limit = 64 * 1024) {
   return new Promise((res) => {
     let buf = ''
@@ -335,6 +392,7 @@ export function apply(ctx, rawConfig) {
     const prefix = prefixRaw === '-' ? '' : prefixRaw
     const scopeRaw = String(pick(rawConfig, file, 'taskScope', 'mine') || '')
     const taskScope = scopeRaw === 'all' ? 'all' : 'mine'
+    const failAck = String(pick(rawConfig, file, 'failAck', '') || '')
     // 目录：优先读 scriptDirs（多目录），老配置的 scriptDir 单目录也认
     const dirsRaw = pickAny(rawConfig, file, 'scriptDirs', null)
     const singleRaw = pick(rawConfig, file, 'scriptDir', '')
@@ -344,12 +402,22 @@ export function apply(ctx, rawConfig) {
     else if (singleRaw) dirs = String(singleRaw).split(/[\r\n;]+/)
     dirs = dirs.map((d) => String(d || '').trim()).filter(Boolean).map((d) => resolve(d))
     dirs = [...new Set(dirs)]
-    // 一条都没配时，先看看 DSH 自己的脚本目录在不在（当前工作目录下的 toolkit / scripts）
+
+    // 一条都没配时的默认：在几个「像脚本目录」的地方找一个，找不到才是空
+    let autoDirs = false
     if (!dirs.length) {
-      for (const cand of [join(process.cwd(), 'toolkit'), join(process.cwd(), 'scripts')]) {
+      const candidates = [
+        join(dshHome(), 'toolkit'),
+        join(dshHome(), 'scripts'),
+        join(process.cwd(), 'toolkit'),
+        join(process.cwd(), 'scripts'),
+      ]
+      for (const cand of candidates) {
         try {
-          if ((await stat(cand)).isDirectory()) {
+          const list = await readdir(cand)
+          if (list.some((f) => SCRIPT_EXT.has(extname(f).toLowerCase()))) {
             dirs = [resolve(cand)]
+            autoDirs = true
             break
           }
         } catch {}
@@ -358,6 +426,8 @@ export function apply(ctx, rawConfig) {
     return {
       prefix,
       taskScope,
+      failAck,
+      autoDirs,
       dirs,
       dir: dirs[0] || '',
       logsDirOf: (d) => join(d, 'logs'),
@@ -377,9 +447,11 @@ export function apply(ctx, rawConfig) {
           ok: true,
           prefix: c.prefix,
           taskScope: c.taskScope,
+          failAck: c.failAck,
           scriptDirs: c.dirs,
           scriptDir: c.dir,
           needConfig: !c.dirs.length,
+          autoDirs: !!c.autoDirs,
           configFile: c.configFile,
           tasks: [],
           scripts: [],
@@ -431,6 +503,8 @@ export function apply(ctx, rawConfig) {
         payload.recent = payload.recent || []
         payload.recentTasks = payload.tasks.filter((x) => x.last).sort((a, b) => new Date(b.last) - new Date(a.last)).slice(0, 8)
         payload.counts = { tasks: payload.tasks.length, scripts: payload.scripts.length, mineTasks: payload.tasks.filter((x) => x.mine).length }
+        payload.failAck = c.failAck
+        payload.manualRuns = (await readRuns()).slice(-40)
         sendJson(res, payload)
       },
     }),
@@ -461,6 +535,7 @@ export function apply(ctx, rawConfig) {
         }
         if (typeof body.taskPrefix === 'string') patch.taskPrefix = body.taskPrefix.trim()
         if (body.taskScope === 'mine' || body.taskScope === 'all') patch.taskScope = body.taskScope
+        if (typeof body.failAck === 'string') patch.failAck = body.failAck.slice(0, 2000)
         if (!Object.keys(patch).length) return sendJson(res, { ok: false, error: '没有要改的字段' })
         try {
           const next = await saveConfigFile(patch)
@@ -491,9 +566,15 @@ export function apply(ctx, rawConfig) {
           const text = String(r.out || '').trim()
           if (text.includes('REFUSED')) {
             const why = (text.match(/REFUSED (\S+)/) || [])[1] || 'unknown'
+            await appendRun({ kind: 'task', name: target, at: new Date().toISOString(), ok: false, error: '不允许启动：' + why })
             return sendJson(res, { ok: false, error: '不允许启动：' + (why === 'not-found' ? '这台机器上找不到这个任务' : why) })
           }
-          if (!r.ok) return sendJson(res, { ok: false, error: r.error || r.err || ('exit ' + r.code) })
+          if (!r.ok) {
+            const why = r.error || r.err || ('exit ' + r.code)
+            await appendRun({ kind: 'task', name: target, at: new Date().toISOString(), ok: false, error: String(why) })
+            return sendJson(res, { ok: false, error: why })
+          }
+          await appendRun({ kind: 'task', name: target, at: new Date().toISOString(), ok: true })
           return sendJson(res, { ok: true, started: target, note: '已经交给任务计划程序；结果几十秒后刷新就能看到' })
         }
 
