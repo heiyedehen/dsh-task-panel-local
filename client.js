@@ -309,6 +309,8 @@ window.__ModuleLoader__.load({
         note ? h('div', { style: { fontSize: 12, color: C.accent } }, note) : null,
         h('div', { style: { ...S.dim, marginTop: -2 } },
           '默认只看两样：DSH 自己的脚本，和计划任务里名字带「' + (prefix || 'Dsh') + '」的。别的目录在下面「脚本目录」里一行填一个。'),
+        h('div', { style: { ...S.dim, marginTop: -2 } },
+          '启停与删除不在这个面板里——要真的停掉或删掉，请在系统「任务计划程序」里做（这里所有按钮都只读、只跑一次）。'),
         problems.length ? h('div', { style: { color: C.warn, fontSize: 12 } }, problems.join('；')) : null,
         err ? h('div', { style: { color: '#c0392b', fontSize: 12 } }, '读不到：' + err) : null,
         configCard,
