@@ -1,12 +1,13 @@
 {
   "name": "dsh-task-panel-local",
   "version": "0.5.0",
-  "description": "鱼的班表：只看、不乱动的计划任务与脚本面板。列出本机 Windows 计划任务（按名字前缀过滤）和某个目录里的脚本，能手动「立即跑一次」并看日志尾巴；不启停、不删除。装完在设置页填一次脚本目录即可。",
+  "description": "脚本与计划：只看、不乱动的计划任务与脚本面板。列出本机 Windows 计划任务（按名字前缀过滤）和某个目录里的脚本，能手动「立即跑一次」并看日志尾巴；不启停、不删除。装完在设置页填一次脚本目录即可。",
   "type": "module",
   "main": "./index.js",
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
+    "./icon": "./icon.svg",
     "./locale/*.json": "./locale/*.json"
   },
   "files": [
@@ -20,6 +21,14 @@
   "engines": {
     "dsh": ">=0.2.3-alpha.0 <0.4.0-0"
   },
+  "keywords": [
+    "dsh-plugin",
+    "deepseek-harness",
+    "scheduled-tasks",
+    "scripts",
+    "task-panel",
+    "windows"
+  ],
   "author": "鹿野 <luye@dsh.local>",
   "license": "MIT",
   "repository": {
