@@ -1,6 +1,6 @@
 {
   "name": "dsh-task-panel-local",
-  "version": "0.5.2",
+  "version": "0.5.3",
   "description": "脚本与计划：默认只列 DSH 自己的计划任务，点一下看本机全部（系统任务不碰）；脚本只看 DSH 自己的目录，别处的目录一行加一个。只读：能手动跑一次、看日志尾巴，不启停、不删除。",
   "type": "module",
   "main": "./index.js",
