@@ -341,6 +341,17 @@ export function apply(ctx, rawConfig) {
     else if (singleRaw) dirs = String(singleRaw).split(/[\r\n;]+/)
     dirs = dirs.map((d) => String(d || '').trim()).filter(Boolean).map((d) => resolve(d))
     dirs = [...new Set(dirs)]
+    // 一条都没配时，先看看 DSH 自己的脚本目录在不在（当前工作目录下的 toolkit / scripts）
+    if (!dirs.length) {
+      for (const cand of [join(process.cwd(), 'toolkit'), join(process.cwd(), 'scripts')]) {
+        try {
+          if ((await stat(cand)).isDirectory()) {
+            dirs = [resolve(cand)]
+            break
+          }
+        } catch {}
+      }
+    }
     return {
       prefix,
       dirs,

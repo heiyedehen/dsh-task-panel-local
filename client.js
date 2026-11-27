@@ -264,11 +264,11 @@ window.__ModuleLoader__.load({
                 ),
               ))),
           )
-        : h('div', { style: S.dim }, '这些目录里没有 .ps1 / .py / .mjs / .cmd / .bat 脚本。')
+        : h('div', { style: S.dim }, '这些目录里没有 .ps1 / .py / .mjs / .cmd / .bat 脚本。脚本在别的文件夹？把路径贴到下面「新增目录」。')
 
       const needConfig = !!(data && data.needConfig)
       const configCard = h('div', { style: { ...S.card, borderColor: needConfig ? '#f0d9b3' : C.line, background: needConfig ? '#fdf9f1' : C.card } },
-        h('div', { style: { ...S.dim, marginBottom: 6 } }, needConfig ? '还没配脚本目录' : '配置'),
+        h('div', { style: { ...S.dim, marginBottom: 6 } }, needConfig ? '还没加脚本目录' : '配置'),
         h('div', { style: S.row },
           h('span', { style: S.dim }, '脚本目录'),
           h('textarea', {
