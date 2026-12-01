@@ -539,7 +539,7 @@ window.__ModuleLoader__.load({
               )
           : null,
         logView
-          ? h('div', { style: { position: 'fixed', inset: 0, zIndex: 9999, background: 'rgba(10,14,22,0.92)', display: 'flex', flexDirection: 'column', gap: 8, padding: '16px 18px', boxSizing: 'border-box' } },
+          ? h('div', { style: { position: 'fixed', inset: 0, zIndex: 9999, background: 'rgba(10,14,22,0.92)', display: 'flex', flexDirection: 'column', gap: 8, padding: '46px 18px 16px', boxSizing: 'border-box' } },
               h('div', { style: S.row },
                 h('div', { style: { flex: 1, color: '#d6e2f0', fontSize: 12 } }, '日志：' + logView.file + '（最后 200 行 · Esc 关掉）'),
                 h('button', { style: { ...S.btnTiny, color: '#d6e2f0', background: 'transparent', borderColor: '#3a4657' }, onClick: () => setLogView(null) }, '关闭'),
